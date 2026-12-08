@@ -8,6 +8,7 @@ import os
 import shutil
 import stat
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -155,6 +156,13 @@ def format_gb(size_bytes: int) -> str:
     return f"{size_bytes / 1_000_000_000:.3f} GB"
 
 
+def format_duration(seconds: float) -> str:
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    remaining_seconds = seconds % 60
+    return f"{hours:02}:{minutes:02}:{remaining_seconds:05.2f}"
+
+
 def copy_finder_tags(source: Path, destination: Path, tags: list[str]) -> None:
     attributes = subprocess.run(
         ["xattr", str(source)], capture_output=True, text=True, check=True
@@ -176,7 +184,7 @@ def copy_finder_tags(source: Path, destination: Path, tags: list[str]) -> None:
     )
 
 
-def main() -> int:
+def run() -> int:
     parser = argparse.ArgumentParser(
         description="Copy tagged Insta360 media files into categorized backup folders."
     )
@@ -332,7 +340,15 @@ def main() -> int:
 
     copied = 0
     if args.sync:
-        for source_file, target_file, tags in missing:
+        total_to_copy = len(missing)
+        for copy_index, (source_file, target_file, tags) in enumerate(
+            missing, start=1
+        ):
+            print(
+                f"Copying file {copy_index}/{total_to_copy}: "
+                f"{source_file.name} -> {target_file}",
+                flush=True,
+            )
             target_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source_file, target_file)
             try:
@@ -341,6 +357,10 @@ def main() -> int:
                 target_file.unlink(missing_ok=True)
                 raise
             copied += 1
+            print(
+                f"Finished file {copy_index}/{total_to_copy}: {source_file.name}",
+                flush=True,
+            )
         print(f"Copied with Finder tags: {copied}")
     else:
         print(f"Would sync (missing): {len(missing)}")
@@ -366,6 +386,15 @@ def main() -> int:
         print(f"  Source: {format_gb(available_space(source))}")
         print(f"  Backup: {format_gb(available_space(destination))}")
     return 0
+
+
+def main() -> int:
+    started_at = time.perf_counter()
+    try:
+        return run()
+    finally:
+        elapsed = time.perf_counter() - started_at
+        print(f"Total time: {format_duration(elapsed)} (HH:MM:SS)", flush=True)
 
 
 if __name__ == "__main__":
